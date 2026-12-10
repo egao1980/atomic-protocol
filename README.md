@@ -1,0 +1,88 @@
+# atomic-protocol
+
+Portable atomic operations for [cl-stack](https://github.com/egao1980/cl-stack): references, 64-bit counters, flags, a lock-free stack, and CAS on places where the Lisp has it. Lock-free on SBCL, CCL, ECL and ABCL; a lock-based fallback keeps it loading and correct anywhere else.
+
+```lisp
+(asdf:load-system "atomic-protocol")
+
+;; a queue any thread can push to (finalizers too); the drain takes everything
+(defvar *pending* (stack-atomic:make-atomic-reference :value '()))
+(stack-atomic:atomic-push item *pending*)
+(dolist (x (stack-atomic:atomic-pop-all *pending*)) (handle x))   ; newest first
+
+;; counters
+(defvar *hits* (stack-atomic:make-atomic-integer))
+(stack-atomic:atomic-integer-incf *hits*)        ; → 1
+
+;; any value, update retried on contention
+(defvar *config* (stack-atomic:make-atomic-reference :value '()))
+(stack-atomic:atomic-reference-update *config* (lambda (old) (acons :k 1 old)))
+
+;; one-shot
+(defvar *started* (stack-atomic:make-atomic-flag))
+(unless (stack-atomic:atomic-flag-test-and-set *started*) (start))
+
+;; CAS on a place, where this Lisp supports it
+(when (stack-atomic:atomic-place-supported-p :car)
+  (stack-atomic:cas (car cell) old new))
+
+(stack-atomic:atomic-implementation)            ; → :sbcl :ccl :ecl :abcl or :locks
+```
+
+## API
+
+Package `atomic-protocol`, nickname `stack-atomic`.
+
+| | |
+|--|--|
+| `(atomic-implementation)` | `:sbcl` `:ccl` `:ecl` `:abcl` (lock-free) or `:locks` |
+| `(make-atomic-reference &key value)` · `atomic-reference-p` | a cell holding any object |
+| `(atomic-reference-value r)` · `(setf (atomic-reference-value r) v)` | read · write |
+| `(atomic-reference-compare-and-set r old new)` | store if the value is `eq` to `old` → T / NIL |
+| `(atomic-reference-swap r new)` | store → previous value |
+| `(atomic-reference-update r function)` | store `(funcall function old)`, retried on contention → new value |
+| `(atomic-push item r)` · `(atomic-pop r)` · `(atomic-pop-all r)` | lock-free stack on a reference holding a list → new list · `(values item present-p)` · the whole list |
+| `(make-atomic-integer &key (value 0))` · `atomic-integer-p` | signed 64-bit integer |
+| `(atomic-integer-value i)` · `setf` | read · write |
+| `(atomic-integer-incf i &optional (delta 1))` · `atomic-integer-decf` | → new value, wraps at 64 bits |
+| `(atomic-integer-compare-and-set i old new)` | store if the value is `=` to `old` → T / NIL |
+| `(atomic-integer-swap i new)` | store → previous value |
+| `(make-atomic-flag &key value)` · `atomic-flag-p` · `atomic-flag-value` | a boolean |
+| `(atomic-flag-test-and-set f)` · `(atomic-flag-clear f)` | set → T if it was set already · clear → NIL |
+| `(cas place old new)` | macro: store if `eq` → T / NIL; places below |
+| `(atomic-place-supported-p kind)` | `:car` `:cdr` `:svref` `:symbol-value` `:struct-slot` |
+| `atomic-error` · `unsupported-place` (`form` `kind` `implementation`) | conditions |
+
+Integer arguments are `(signed-byte 64)`; anything else signals `type-error` (with `store-value` from `check-type`). Update functions may run more than once: keep them free of side effects.
+
+## Implementations
+
+| | reference / flag | integer | lock-free | `cas` places |
+|--|--|--|--|--|
+| SBCL (64-bit) | `sb-ext:compare-and-swap` on a struct slot | `sb-ext:atomic-incf` on a word slot (fetch-add); CAS on the word | yes | car, cdr, svref, symbol-value / special variables, struct slots |
+| CCL | `ccl::conditional-store` on a struct slot | CAS loop on a boxed integer | yes | same; car / cdr through `ccl::%rplaca-conditional` / `%rplacd-conditional`, `(symbol-value s)` through `%symbol-binding-address` + `%store-node-conditional` (all in CCL 1.14's `lib/macros.lisp` / `level-0/l0-misc.lisp`) |
+| ECL (≥ 16.1) | `mp:compare-and-swap` on a struct slot | CAS loop on a boxed integer | yes | same, through `mp:compare-and-swap` |
+| ABCL | `java.util.concurrent.atomic.AtomicReference` | `AtomicLong` | yes | none |
+| any other | one bordeaux-threads lock per object | same | no | none |
+
+- Integers are signed 64-bit with two's-complement wrap on every Lisp, so `(1- (expt 2 63))` + 1 is `(- (expt 2 63))` everywhere. SBCL keeps a raw word, ABCL a Java `long`, CCL and ECL a fixnum or bignum kept in range. Fixnum width differs (ABCL 32-bit, CCL 61, SBCL / ECL 62), so a fixnum contract would not agree.
+- ABCL: method objects are looked up once at load. `jcall` turns strings, numbers and characters into fresh Java values, so those are stored in a small box; conses, symbols, structs, CLOS instances, functions and hash tables go in as they are. The box keeps `eq` round trips and compare-by-`eq` for every type.
+- ABCL cost (1.9.3, JDK 27, Apple M-series, one thread): read ~90 ns, CAS ~170 ns, CAS of a boxed value or `atomic-integer-incf` ~300 ns, push + pop-all ~530 ns. That is reflective `jcall`. SBCL for comparison: read ~2 ns, incf ~2 ns, push + pop-all ~6 ns.
+- Writes (`setf`) go through a CAS on SBCL, CCL and ECL, so the store is ordered after earlier writes (safe publication on ARM64).
+- The `cas` place layer is optional. Anything other than the five kinds (`aref`, `gethash`, `slot-value`, …) signals `unsupported-place` while the macro expands, with the Lisp named. A lexical variable gets the Lisp's own compile error. Place arguments, `old` and `new` are evaluated once, left to right.
+- `:atomic-protocol-locks` on `*features*` before loading selects the lock fallback on any Lisp (the tests run that way too).
+
+## Limits
+
+- No memory-order options: every operation is sequentially consistent (or as strong as the Lisp's CAS).
+- No `atomic-integer` wider than 64 bits; use an `atomic-reference` with `atomic-reference-update` for unbounded integers.
+- No CAS on `slot-value`, `aref` or hash tables, even where a Lisp has it: they are not portable.
+- 32-bit SBCL uses the lock fallback.
+
+## Tests
+
+`cl-repo test` (SBCL). CI also runs ECL, CCL and ABCL on Ubuntu. Contention tests run N threads × M operations (exact counter totals, nothing lost or duplicated by push / pop-all / pop / swap), and the same harness first shows a racy counter losing updates.
+
+## License
+
+MIT
