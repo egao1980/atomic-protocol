@@ -97,7 +97,7 @@ another thread changed the value meanwhile, so keep it free of side effects.
 
 (defun make-atomic-integer (&key (value 0))
   "A new ATOMIC-INTEGER holding VALUE, a (SIGNED-BYTE 64)."
-  (check-type value int64)
+  (%check-int64 value)
   (%make-integer (%integer-init value)))
 
 (defun atomic-integer-value (integer)
@@ -108,33 +108,33 @@ another thread changed the value meanwhile, so keep it free of side effects.
 (defun (setf atomic-integer-value) (value integer)
   "Store VALUE, a (SIGNED-BYTE 64), in INTEGER. → VALUE"
   (declare (type atomic-integer integer))
-  (check-type value int64)
+  (%check-int64 value)
   (%integer-set integer value)
   value)
 
 (defun atomic-integer-compare-and-set (integer old new)
   "Store NEW in INTEGER if its value is = to OLD. → T if stored, else NIL."
   (declare (type atomic-integer integer))
-  (check-type old int64)
-  (check-type new int64)
+  (%check-int64 old)
+  (%check-int64 new)
   (%integer-cas integer old new))
 
 (defun atomic-integer-swap (integer new)
   "Store NEW in INTEGER. → the previous value"
   (declare (type atomic-integer integer))
-  (check-type new int64)
+  (%check-int64 new)
   (%integer-swap integer new))
 
 (defun atomic-integer-incf (integer &optional (delta 1))
   "Add DELTA, a (SIGNED-BYTE 64), to INTEGER, wrapping at 64 bits. → the new value"
   (declare (type atomic-integer integer))
-  (check-type delta int64)
+  (%check-int64 delta)
   (%integer-add integer delta))
 
 (defun atomic-integer-decf (integer &optional (delta 1))
   "Subtract DELTA, a (SIGNED-BYTE 64), from INTEGER, wrapping at 64 bits. → the new value"
   (declare (type atomic-integer integer))
-  (check-type delta int64)
+  (%check-int64 delta)
   (%integer-add integer (%wrap64 (- delta))))
 
 (defmethod print-object ((object atomic-integer) stream)

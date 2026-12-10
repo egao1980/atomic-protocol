@@ -9,8 +9,17 @@
 (defmacro %jmethod (class name &rest params)
   `(load-time-value (java:jmethod ,class ,name ,@params) t))
 
-;;; jcall turns strings, numbers, characters and Java objects into fresh Java
-;;; values, so they would not come back EQ. Those go in a box.
+(defmacro %ref (method &rest params)
+  `(%jmethod "java.util.concurrent.atomic.AtomicReference" ,method ,@params))
+
+;;; Slot 0 of %BOX, %CELL and ATOMIC-INTEGER. A defstruct reader costs
+;;; ~30 ns here, STRUCTURE-REF ~2 ns.
+(defmacro %store (object)
+  `(sys:structure-ref ,object 0))
+
+;;; jcall turns numbers, characters and strings into fresh Java values.
+;;; ENSURE-JAVA-OBJECT wraps the Lisp object itself: it goes through as is and
+;;; comes back EQ. A JAVA-OBJECT comes back in a fresh wrapper: it goes in a box.
 
 (defstruct (%box (:constructor %box (value)) (:copier nil))
   (value nil :read-only t))
@@ -18,12 +27,17 @@
 (declaim (inline %wrap %unwrap))
 
 (defun %wrap (value)
-  (if (typep value '(or cons symbol structure-object standard-object function hash-table))
-      value
-      (%box value)))
+  ;; NUMBERP etc. are ~5 ns each; a compound TYPEP is ~100 ns
+  (cond ((or (numberp value) (characterp value) (stringp value))
+         (java:ensure-java-object value))
+        ((java:java-object-p value) (%box value))
+        (t value)))
 
 (defun %unwrap (stored)
-  (if (%box-p stored) (%box-value stored) stored))
+  ;; CLASS-OF + EQ ~4 ns, %BOX-P ~13 ns
+  (if (eq (class-of stored) (load-time-value (find-class '%box) t))
+      (%store stored)
+      stored))
 
 (defstruct (%cell (:constructor nil) (:copier nil) (:predicate nil))
   (store nil :read-only t))             ; an AtomicReference
@@ -38,31 +52,28 @@
              (%wrap value)))
 
 (defun %cell-raw (cell)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicReference" "get")
-              (%cell-store cell)))
+  (java:jcall (%ref "get") (%store cell)))
 
 (defun %cell-get (cell) (%unwrap (%cell-raw cell)))
 
 (defun %cell-set (cell value)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicReference" "set"
-                        "java.lang.Object")
-              (%cell-store cell) (%wrap value))
+  (java:jcall (%ref "set" "java.lang.Object") (%store cell) (%wrap value))
   value)
 
 (defun %cell-cas (cell old new)
-  ;; compare the unboxed value by EQ, swap the stored object by identity
   (let ((n (%wrap new)))
-    (loop for cur = (%cell-raw cell)
-          do (cond ((not (eq (%unwrap cur) old)) (return nil))
-                   ((java:jcall (%jmethod "java.util.concurrent.atomic.AtomicReference"
-                                          "compareAndSet" "java.lang.Object" "java.lang.Object")
-                                (%cell-store cell) cur n)
-                    (return t))))))
+    (if (java:java-object-p old)
+        ;; boxed: compare the unboxed value by EQ, swap the box by identity
+        (loop for cur = (%cell-raw cell)
+              do (cond ((not (eq (%unwrap cur) old)) (return nil))
+                       ((java:jcall (%ref "compareAndSet" "java.lang.Object" "java.lang.Object")
+                                    (%store cell) cur n)
+                        (return t))))
+        (java:jcall (%ref "compareAndSet" "java.lang.Object" "java.lang.Object")
+                    (%store cell) (%wrap old) n))))
 
 (defun %cell-swap (cell new)
-  (%unwrap (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicReference" "getAndSet"
-                                 "java.lang.Object")
-                       (%cell-store cell) (%wrap new))))
+  (%unwrap (java:jcall (%ref "getAndSet" "java.lang.Object") (%store cell) (%wrap new))))
 
 ;;; Integers: AtomicLong (signed 64-bit, wraps).
 
@@ -74,31 +85,29 @@
 (declaim (inline %integer-init %integer-get %integer-set %integer-cas
                  %integer-add %integer-swap))
 
+(defmacro %long (method &rest params)
+  `(%jmethod "java.util.concurrent.atomic.AtomicLong" ,method ,@params))
+
 (defun %integer-init (value)
   (java:jnew (load-time-value
               (java:jconstructor "java.util.concurrent.atomic.AtomicLong" "long") t)
              value))
 
 (defun %integer-get (int)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicLong" "get")
-              (%integer-store int)))
+  (java:jcall (%long "get") (%store int)))
 
 (defun %integer-set (int value)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicLong" "set" "long")
-              (%integer-store int) value)
+  (java:jcall (%long "set" "long") (%store int) value)
   value)
 
 (defun %integer-cas (int old new)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicLong" "compareAndSet" "long" "long")
-              (%integer-store int) old new))
+  (java:jcall (%long "compareAndSet" "long" "long") (%store int) old new))
 
 (defun %integer-add (int delta)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicLong" "addAndGet" "long")
-              (%integer-store int) delta))
+  (java:jcall (%long "addAndGet" "long") (%store int) delta))
 
 (defun %integer-swap (int new)
-  (java:jcall (%jmethod "java.util.concurrent.atomic.AtomicLong" "getAndSet" "long")
-              (%integer-store int) new))
+  (java:jcall (%long "getAndSet" "long") (%store int) new))
 
 ;;; Places: none.
 

@@ -10,3 +10,8 @@
   (declare (integer n))
   (let ((u (ldb (byte 64 0) n)))
     (if (logbitp 63 u) (- u #.(expt 2 64)) u)))
+
+(defmacro %check-int64 (place)
+  "CHECK-TYPE PLACE INT64. Fixnums skip it: on ABCL it costs ~190 ns."
+  `(unless (typep ,place 'fixnum)
+     (check-type ,place int64)))
