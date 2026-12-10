@@ -119,3 +119,28 @@
     ;; NIL is an item too
     (atomic-push nil r)
     (ok (equal '(nil t) (multiple-value-list (atomic-pop r))))))
+
+;;; ABCL: Lisp values go to Java wrapped (ENSURE-JAVA-OBJECT), Java objects boxed.
+#+abcl
+(deftest abcl-eq-round-trip
+  (dolist (v (list (copy-seq "abc") (make-array 3 :element-type 'character
+                                                  :initial-element #\x :fill-pointer 2)
+                   most-positive-fixnum 1000000 (expt 2 70) (- (expt 2 64))
+                   #\a (code-char 955) 1.5f0 2.5d0 3/4
+                   (java:jnew "java.lang.Object") (java:jnew "java.lang.StringBuilder")))
+    (let ((r (make-atomic-reference))
+          (name (format nil "~S" v)))
+      (ok (eq v (setf (atomic-reference-value r) v)) (format nil "set ~A" name))
+      (ok (eq v (atomic-reference-value r)) (format nil "get ~A" name))
+      (ok (atomic-reference-compare-and-set r v :next) (format nil "CAS from ~A" name))
+      (ok (atomic-reference-compare-and-set r :next v) (format nil "CAS to ~A" name))
+      (ok (eq v (atomic-reference-value r)) (format nil "get after CAS ~A" name))
+      (ng (atomic-reference-compare-and-set r :other 1) (format nil "CAS miss ~A" name))
+      (ok (eq v (atomic-reference-update r #'identity)) (format nil "update ~A" name))
+      (ok (eq v (atomic-reference-value r)) (format nil "get after update ~A" name))
+      (ok (eq v (atomic-reference-swap r nil)) (format nil "swap ~A" name))))
+  ;; a Java object compares by EQ of the Lisp wrapper
+  (let* ((o (java:jnew "java.lang.Object"))
+         (r (make-atomic-reference :value o)))
+    (ng (atomic-reference-compare-and-set r (java:jnew "java.lang.Object") 1) "other Java object")
+    (ok (eq o (atomic-reference-value r)))))
