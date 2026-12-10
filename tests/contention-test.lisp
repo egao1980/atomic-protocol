@@ -95,3 +95,42 @@
                                  (declare (ignore n))
                                  (atomic-flag-test-and-set f)))))
     (ok (= 1 (count nil results)) "exactly one thread set it")))
+
+(deftest pushed-items-arrive-whole
+  ;; a consumer on another core must see each pushed cons whole: ECL's
+  ;; mp:compare-and-swap is relaxed, so without fences arm64 shows stale
+  ;; car / cdr (garbage items, lost or extra ones). The consumer is a tight
+  ;; loop: it must read the head right after each push.
+  (let ((producers 8)
+        (per (* 10 *operations*))
+        (rounds 8)
+        (bad 0)
+        (counts '()))
+    (dotimes (round rounds)
+      (let ((r (make-atomic-reference))
+            (seen (make-array producers :initial-element 0))
+            (producers-done (make-atomic-integer)))
+        (flet ((take ()
+                 (dolist (it (atomic-pop-all r))
+                   (let ((n (and (consp it) (eq (car it) :item)
+                                   (consp (cdr it)) (cadr it))))
+                     (if (and (typep n 'fixnum) (< -1 n producers))
+                         (incf (svref seen n))
+                         (incf bad))))))
+          (run-threads
+           (lambda (n)
+             (if (zerop n)
+                 (loop for done = (= (atomic-integer-value producers-done) producers)
+                       do (take)
+                       until done)
+                 (progn
+                   ;; fresh conses and a string per item: GC pressure, freed
+                   ;; memory gets reused
+                   (dotimes (k per)
+                     (atomic-push (list :item (1- n) (make-string 3)) r))
+                   (atomic-integer-incf producers-done))))
+           :threads (1+ producers)))
+        (push (coerce seen 'list) counts)))
+    (ok (zerop bad) (format nil "~D garbage items in ~D rounds" bad rounds))
+    (ok (every (lambda (round) (every (lambda (c) (= c per)) round)) counts)
+        "each producer's items all arrived, once")))

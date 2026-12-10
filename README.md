@@ -61,7 +61,7 @@ Integer arguments are `(signed-byte 64)`; anything else signals `type-error` (wi
 |--|--|--|--|--|
 | SBCL (64-bit) | `sb-ext:compare-and-swap` on a struct slot | `sb-ext:atomic-incf` on a word slot (fetch-add); CAS on the word | yes | car, cdr, svref, symbol-value / special variables, struct slots |
 | CCL | `ccl::conditional-store` on a struct slot | CAS loop on a boxed integer | yes | same; car / cdr through `ccl::%rplaca-conditional` / `%rplacd-conditional`, `(symbol-value s)` through `%symbol-binding-address` + `%store-node-conditional` (all in CCL 1.14's `lib/macros.lisp` / `level-0/l0-misc.lisp`) |
-| ECL (≥ 16.1) | `mp:compare-and-swap` on a struct slot | CAS loop on a boxed integer | yes | same, through `mp:compare-and-swap` |
+| ECL (≥ 16.1) | `mp:compare-and-swap` on a struct slot, with fences | CAS loop on a boxed integer | yes | same, through `mp:compare-and-swap` |
 | ABCL | `java.util.concurrent.atomic.AtomicReference` | `AtomicLong` | yes | none |
 | any other | one bordeaux-threads lock per object | same | no | none |
 
@@ -69,6 +69,7 @@ Integer arguments are `(signed-byte 64)`; anything else signals `type-error` (wi
 - ABCL: method objects are looked up once at load. `jcall` turns numbers, characters and strings into fresh Java values, so those go in through `java:ensure-java-object`, which hands Java the Lisp object itself. A Java object (`java:java-object-p`) would come back in a fresh wrapper, so it is stored in a small box and compared by `eq` on the wrapper. Every value comes back `eq` and compares by `eq`. Slots are read with `sys:structure-ref`: a defstruct reader costs ~30 ns on ABCL.
 - ABCL cost (1.9.2, JDK 27, Apple M-series, one thread): read ~35 ns, CAS ~90 ns, CAS of a Java object ~135 ns, `atomic-integer-incf` ~85 ns, update ~165 ns, push + pop-all ~185 ns. Most of it is reflective `jcall` (~20 ns a call). SBCL for comparison: read ~2 ns, incf ~2 ns, push + pop-all ~6 ns.
 - Writes (`setf`) go through a CAS on SBCL, CCL and ECL, so the store is ordered after earlier writes (safe publication on ARM64).
+- ECL's `mp:compare-and-swap` is a relaxed CAS (a plain `cas` on arm64, no barrier). On ARM another core could see a pushed cons before its car and cdr: garbage, lost or doubled items. Every ECL CAS here has a full fence on each side, and a read an acquire fence (`__atomic_thread_fence`; a mutex lock and unlock in bytecodes). Fixed in 0.1.2.
 - The `cas` place layer is optional. Anything other than the five kinds (`aref`, `gethash`, `slot-value`, …) signals `unsupported-place` while the macro expands, with the Lisp named. A lexical variable gets the Lisp's own compile error. Place arguments, `old` and `new` are evaluated once, left to right.
 - `:atomic-protocol-locks` on `*features*` before loading selects the lock fallback on any Lisp (the tests run that way too).
 
@@ -81,7 +82,7 @@ Integer arguments are `(signed-byte 64)`; anything else signals `type-error` (wi
 
 ## Tests
 
-`cl-repo test` (SBCL). CI also runs ECL, CCL and ABCL on Ubuntu. Contention tests run N threads × M operations (exact counter totals, nothing lost or duplicated by push / pop-all / pop / swap), and the same harness first shows a racy counter losing updates.
+`cl-repo test` (SBCL). CI also runs ECL, CCL and ABCL on Ubuntu, and ECL on an arm64 Mac (memory ordering only shows on ARM). Contention tests run N threads × M operations (exact counter totals, nothing lost or duplicated by push / pop-all / pop / swap), and the same harness first shows a racy counter losing updates.
 
 ## License
 

@@ -22,3 +22,45 @@ jobs:
       packages: read
     with:
       lisp: ${{ matrix.lisp }}
+
+  route:
+    runs-on: ubuntu-latest
+    outputs:
+      self-hosted: ${{ steps.mac.outputs.self-hosted }}
+      map: ${{ steps.mac.outputs.map }}
+    steps:
+      - id: mac
+        uses: egao1980/cl-repository/.github/actions/macos-runner@main
+        with:
+          mode: ${{ vars.SELF_HOSTED_MACOS }}
+
+  # ECL on arm64: its CAS is relaxed there, so pushed-items-arrive-whole only
+  # bites on ARM. Self-hosted Mac only (shared Roswell: never ros install /
+  # ros use there). Skipped when the Mac is away.
+  ecl-macos:
+    needs: route
+    if: needs.route.outputs.self-hosted == 'true'
+    runs-on: ${{ fromJSON(needs.route.outputs.map)['macos-latest'] }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CL_REPOSITORY_LISP: ecl/26.5.5
+      CL_REPO_CLIENT_TREE: install
+    steps:
+      - uses: actions/checkout@v5
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+        with:
+          lisp: ${{ env.CL_REPOSITORY_LISP }}
+      - name: Test in ECL
+        run: |
+          set -euo pipefail
+          : "${CL_REPOSITORY_DEST:?}"
+          client="${CL_REPOSITORY_CLIENT_DIR:-$(ls -d "$CL_REPOSITORY_DEST"/cl-oci-*/ | sort -V | tail -1)}"
+          ros -L "$CL_REPOSITORY_LISP" -e '(format t "~&lisp ~A ~A ~A~%" (lisp-implementation-type) (lisp-implementation-version) (machine-type))' -q
+          ros -L "$CL_REPOSITORY_LISP" +Q -- "${client%/}/roswell/cl-repo.ros" test </dev/null
