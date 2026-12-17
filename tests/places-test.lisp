@@ -25,6 +25,17 @@
       (ok (macroexpand-1 '(cas (car x) 1 2)))
       (ok (signals (macroexpand-1 '(cas (car x) 1 2)) 'unsupported-place))))
 
+(deftest one-argument-non-accessor-is-unsupported
+  ;; #7: only a defstruct slot accessor counts as :struct-slot
+  (dolist (place '((cadr x) (my-reader obj) (length x) (no-such-function x)))
+    (let ((c (handler-case (macroexpand-1 `(cas ,place 2 3))
+               (unsupported-place (c) c))))
+      (ok (typep c 'unsupported-place) (format nil "~S signals UNSUPPORTED-PLACE" place))
+      (ok (and (typep c 'unsupported-place) (eq :other (unsupported-place-kind c)))
+          (format nil "~S is :OTHER" place))))
+  (when (atomic-place-supported-p :struct-slot)
+    (ok (macroexpand-1 '(cas (probe-slot p) 1 2)) "a defstruct accessor still expands")))
+
 #+(and (or (and sbcl 64-bit) ccl ecl) (not atomic-protocol-locks))
 (progn
   (defvar *place-var* 0)

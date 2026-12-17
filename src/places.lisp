@@ -29,9 +29,11 @@
                  ((cdr rest) (args 1 :cdr 'cdr))
                  (svref (args 2 :svref 'svref))
                  (symbol-value (args 1 :symbol-value 'symbol-value))
-                 (t (if (member (first p) *non-cas-operators*)
-                        (values :other nil nil)
-                        (args 1 :struct-slot (first p))))))))))
+                 (t (if (and (not (member (first p) *non-cas-operators*))
+                             (= (length (rest p)) 1)
+                             (%struct-slot-place-p p env))
+                        (values :struct-slot (first p) (rest p))
+                        (values :other nil nil)))))))))
 
 (defmacro cas (place old new &environment env)
   "Store NEW in PLACE if its value is EQ to OLD, atomically. → T if stored.

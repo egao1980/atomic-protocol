@@ -1,5 +1,5 @@
 (defsystem "atomic-protocol"
-  :version "0.1.2"
+  :version "0.1.3"
   :description "Portable atomic references, counters, flags and CAS for cl-stack: lock-free on SBCL, CCL, ECL and ABCL"
   :author "Nikolai Matiushev"
   :license "MIT"
