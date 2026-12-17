@@ -80,3 +80,9 @@
               (and (ccl::%store-node-conditional ,offset ,base ,old ,new) t)))))
     ((:svref :struct-slot)
      `(and (ccl::conditional-store ,place ,old ,new) t))))
+
+(defun %struct-slot-place-p (place env)
+  "True when CCL's CONDITIONAL-STORE expands one-argument PLACE (a structure
+slot accessor); it signals at expansion for anything else."
+  (handler-case (progn (macroexpand-1 `(ccl::conditional-store ,place nil nil) env) t)
+    (error () nil)))

@@ -96,6 +96,51 @@
                                  (atomic-flag-test-and-set f)))))
     (ok (= 1 (count nil results)) "exactly one thread set it")))
 
+(defun store-buffering-rounds (write read rounds seconds)
+  "Two threads, ROUNDS rounds (at most SECONDS): in round R thread 0 calls
+(WRITE 0 R) then (READ 1), thread 1 (WRITE 1 R) then (READ 0). → (values
+rounds-in-which-both-read-a-value-below-R rounds-run)"
+  (let* ((arrived (make-atomic-integer))
+         (stop (make-atomic-flag))
+         (deadline (+ (get-internal-real-time)
+                      (* seconds internal-time-units-per-second)))
+         (seen (list (make-array rounds :initial-element 0)
+                     (make-array rounds :initial-element 0)))
+         (ran (run-threads
+               (lambda (me)
+                 (let ((mine (nth me seen)))
+                   (loop for r from 1 to rounds
+                         do (atomic-integer-incf arrived)
+                            ;; both threads in round R, or stop
+                            (loop until (or (>= (atomic-integer-value arrived) (* 2 r))
+                                            (atomic-flag-value stop)))
+                            (when (atomic-flag-value stop) (return (1- r)))
+                            (funcall write me r)
+                            (setf (aref mine (1- r)) (funcall read (- 1 me)))
+                            (when (and (zerop me) (zerop (mod r 1024))
+                                       (> (get-internal-real-time) deadline))
+                              (atomic-flag-test-and-set stop)
+                              (return r))
+                         finally (return rounds))))
+               :threads 2))
+         (n (reduce #'min ran)))
+    (values (loop for r from 1 to n
+                  count (and (< (aref (first seen) (1- r)) r)
+                             (< (aref (second seen) (1- r)) r)))
+            n)))
+
+(deftest integer-setf-is-sequentially-consistent
+  ;; #6: store buffering. Both threads reading the old value means the
+  ;; integer write was not sequentially consistent.
+  (let ((cells (list (make-atomic-integer) (make-atomic-integer))))
+    (multiple-value-bind (bad n)
+        (store-buffering-rounds
+         (lambda (me r) (setf (atomic-integer-value (nth me cells)) r))
+         (lambda (other) (atomic-integer-value (nth other cells)))
+         #+abcl 50000 #-abcl 200000
+         5)
+      (ok (zerop bad) (format nil "~D of ~D rounds read both old values" bad n)))))
+
 (deftest pushed-items-arrive-whole
   ;; a consumer on another core must see each pushed cons whole: ECL's
   ;; mp:compare-and-swap is relaxed, so without fences arm64 shows stale

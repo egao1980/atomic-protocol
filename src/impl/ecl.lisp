@@ -101,3 +101,9 @@
 (defun %cas-form (kind place old new)
   (declare (ignore kind))
   `(eq ,old (%cas ,place ,old ,new)))
+
+(defun %struct-slot-place-p (place env)
+  "True when ECL's CAS expander takes one-argument PLACE (a structure slot
+accessor); it signals for anything else."
+  (handler-case (progn (mp:get-cas-expansion place env) t)
+    (error () nil)))

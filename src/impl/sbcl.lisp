@@ -44,7 +44,9 @@
 (defun %integer-get (int) (%wrap64 (%integer-store int)))
 
 (defun %integer-set (int value)
-  (setf (%integer-store int) (ldb (byte 64 0) value)))
+  ;; through the CAS loop: a plain store is not sequentially consistent (#6)
+  (%integer-swap int value)
+  value)
 
 (defun %integer-cas (int old new)
   (let ((o (ldb (byte 64 0) old)))
@@ -67,3 +69,12 @@
 (defun %cas-form (kind place old new)
   (declare (ignore kind))
   `(eq ,old (sb-ext:compare-and-swap ,place ,old ,new)))
+
+(defun %struct-slot-place-p (place env)
+  "True when SBCL's own CAS expander takes one-argument PLACE as a structure
+slot (anything else would call an undefined #'(CAS op) at run time)."
+  (let ((form (handler-case (nth-value 4 (sb-ext:get-cas-expansion place env))
+                (error () nil))))
+    (and (consp form)
+         (not (and (eq (first form) 'funcall)
+                   (equal (second form) `(function (sb-ext:cas ,(first place)))))))))

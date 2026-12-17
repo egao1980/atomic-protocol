@@ -62,6 +62,11 @@
 
 (defun %place-kinds () '())
 
+(defun %struct-slot-place-p (place env)
+  "No CAS places here: nothing is a structure slot place."
+  (declare (ignore place env))
+  nil)
+
 (defun %cas-form (kind place old new)
   (declare (ignore old new))
   (error 'unsupported-place :form place :kind kind :implementation :locks))
