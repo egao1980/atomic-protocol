@@ -6,6 +6,16 @@
 (deftest implementation-keyword
   (ok (eq (atomic-implementation) (expected-implementation))))
 
+(deftest memory-barrier-kinds
+  (ok (equal '(nil) (multiple-value-list (memory-barrier))))
+  (dolist (kind '(:read :write :full))
+    (ok (equal '(nil) (multiple-value-list (funcall #'memory-barrier kind))))))
+
+(deftest memory-barrier-invalid-kind
+  (dolist (kind '(nil :unknown "read" 0))
+    (ok (handler-case (progn (memory-barrier kind) nil)
+          (type-error (e) (eql kind (type-error-datum e)))))))
+
 (deftest reference-basics
   (let ((r (make-atomic-reference)))
     (ok (atomic-reference-p r))
