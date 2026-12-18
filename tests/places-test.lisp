@@ -9,7 +9,7 @@
     (dolist (k *all-kinds*)
       (ok (eq (and (member k expected) t) (atomic-place-supported-p k))
           (format nil "~S on ~S" k (atomic-implementation))))
-    (ng (atomic-place-supported-p :other))))
+    (ng (atomic-place-supported-p :other) "CHANGED :other is never supported")))
 
 (deftest unsupported-place-error
   ;; never a CAS place, on any Lisp

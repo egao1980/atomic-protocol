@@ -27,14 +27,15 @@
   :in-order-to ((test-op (test-op "atomic-protocol/tests"))))
 
 (defsystem "atomic-protocol/tests"
-  :depends-on ("atomic-protocol" "rove" "bordeaux-threads")
+  :depends-on ("atomic-protocol" "rove" "bordeaux-threads" "uiop")
   :pathname "tests"
   :serial t
   :components ((:file "package")
                (:file "harness")
                (:file "single-thread-test")
                (:file "contention-test")
-               (:file "places-test"))
+               (:file "places-test")
+               (:file "tmp-461-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "Tests failed: ~A" (component-name c)))))
