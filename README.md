@@ -36,6 +36,7 @@ Package `atomic-protocol`, nickname `stack-atomic`.
 | | |
 |--|--|
 | `(atomic-implementation)` | `:sbcl` `:ccl` `:ecl` `:abcl` (lock-free) or `:locks` |
+| `(memory-barrier &optional (kind :full))` | order memory accesses on the calling thread → one value, `nil` |
 | `(make-atomic-reference &key value)` · `atomic-reference-p` | a cell holding any object |
 | `(atomic-reference-value r)` · `(setf (atomic-reference-value r) v)` | read · write |
 | `(atomic-reference-compare-and-set r old new)` | store if the value is `eq` to `old` → T / NIL |
@@ -54,6 +55,20 @@ Package `atomic-protocol`, nickname `stack-atomic`.
 | `atomic-error` · `unsupported-place` (`form` `kind` `implementation`) | conditions |
 
 Integer arguments are `(signed-byte 64)`; anything else signals `type-error` (with `store-value` from `check-type`). Update functions may run more than once: keep them free of side effects.
+
+### Memory barriers
+
+`stack-atomic:memory-barrier` is a function. You can compute `kind` at runtime.
+
+| Kind | Ordering across the call |
+|---|---|
+| `:read` | Earlier reads precede later reads. |
+| `:write` | Earlier writes precede later writes. |
+| `:full` (default) | All earlier reads and writes precede all later reads and writes. |
+
+Every backend currently uses a full fence for all three kinds. Any other argument, including explicit `nil`, signals `type-error` with the original datum and offers no additional restarts.
+
+For example, a writer can store a payload, call `(stack-atomic:memory-barrier :write)` and set an atomic flag. After seeing the flag, a reader calls `(stack-atomic:memory-barrier :read)` before reading the payload. A barrier alone cannot make a compound update atomic or wait for another thread.
 
 ## Implementations
 
@@ -75,7 +90,7 @@ Integer arguments are `(signed-byte 64)`; anything else signals `type-error` (wi
 
 ## Limits
 
-- No memory-order options: every operation is sequentially consistent (or as strong as the Lisp's CAS).
+- The standalone barrier leaves the ordering of existing atomic operations unchanged. They have no memory-order options.
 - No `atomic-integer` wider than 64 bits; use an `atomic-reference` with `atomic-reference-update` for unbounded integers.
 - No CAS on `slot-value`, `aref` or hash tables, even where a Lisp has it: they are not portable.
 - 32-bit SBCL uses the lock fallback.

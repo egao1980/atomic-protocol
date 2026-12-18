@@ -109,6 +109,12 @@
 (defun %integer-swap (int new)
   (java:jcall (%long "getAndSet" "long") (%store int) new))
 
+(defun %full-fence ()
+  ;; AtomicLong.set and get are a volatile write followed by a volatile read.
+  (let ((word (load-time-value (%make-integer (%integer-init 0)))))
+    (%integer-set word 0)
+    (%integer-get word)))
+
 ;;; Places: none.
 
 (defun %place-kinds () '())

@@ -5,6 +5,16 @@
 (lock-free) or :LOCKS (one lock per object, any other Lisp)."
   (%implementation))
 
+(defun memory-barrier (&optional (kind :full))
+  "Order memory accesses on this thread and return NIL.
+:READ orders earlier reads before later reads, :WRITE orders writes, and
+:FULL orders all earlier accesses before all later ones. Any other KIND
+signals TYPE-ERROR. An implementation may use a stronger barrier."
+  (unless (typep kind '(member :read :write :full))
+    (error 'type-error :datum kind :expected-type '(member :read :write :full)))
+  (%full-fence)
+  nil)
+
 ;;; References
 
 (defstruct (atomic-reference (:include %cell)
