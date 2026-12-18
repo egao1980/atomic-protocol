@@ -60,6 +60,12 @@
   (bt2:with-lock-held ((%integer-lock int))
     (shiftf (%integer-store int) new)))
 
+(defun %full-fence ()
+  ;; Release and reacquire the same lock between the caller's accesses.
+  (let ((word (load-time-value (%make-integer (%integer-init 0)))))
+    (%integer-set word 0)
+    (%integer-get word)))
+
 (defun %place-kinds () '())
 
 (defun %struct-slot-place-p (place env)

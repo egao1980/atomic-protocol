@@ -5,6 +5,9 @@
 
 (defun %implementation () :sbcl)
 
+(defun %full-fence ()
+  (sb-thread:barrier (:memory) nil))
+
 ;;; Cells: the slot holds the value.
 
 (defstruct (%cell (:constructor nil) (:copier nil) (:predicate nil))

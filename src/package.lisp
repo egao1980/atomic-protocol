@@ -4,6 +4,7 @@
   (:export
    ;; implementation
    #:atomic-implementation
+   #:memory-barrier
    ;; references
    #:atomic-reference
    #:make-atomic-reference

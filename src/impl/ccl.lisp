@@ -62,6 +62,10 @@
         when (ccl::conditional-store (%integer-store int) old new)
           return new))
 
+(defun %full-fence ()
+  ;; Successful conditional store uses LOCK CMPXCHG on x86 and DMB ISH on ARM.
+  (%integer-swap (load-time-value (%make-integer 0)) 0))
+
 ;;; Places
 
 (defun %place-kinds () '(:car :cdr :svref :symbol-value :struct-slot))

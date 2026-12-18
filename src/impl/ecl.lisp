@@ -22,6 +22,13 @@
                           :one-liner t :side-effects t)
      :bytecodes (mp:with-lock (*fence-lock*) nil)))
 
+(defun %full-fence ()
+  ;; In bytecodes, release the shared mutex before acquiring it again.
+  (ext:with-backend
+      :c/c++ (%fence)
+    :bytecodes (progn (%fence) (%fence)))
+  nil)
+
 (defmacro %acquire-fence ()
   "Later loads and stores stay after earlier loads."
   `(ext:with-backend
