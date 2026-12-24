@@ -27,7 +27,7 @@
   :in-order-to ((test-op (test-op "atomic-protocol/tests"))))
 
 (defsystem "atomic-protocol/tests"
-  :depends-on ("atomic-protocol" "rove" "bordeaux-threads")
+  :depends-on ("atomic-protocol" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2") "bordeaux-threads")
   :pathname "tests"
   :serial t
   :components ((:file "package")
